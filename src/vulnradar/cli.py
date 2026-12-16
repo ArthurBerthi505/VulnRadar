@@ -59,9 +59,13 @@ def scan(
         bool,
         typer.Option("--history/--no-history", help="Analisa também o histórico do Git."),
     ] = True,
+    ignore: Annotated[
+        bool,
+        typer.Option("--ignore/--no-ignore", help="Respeita o arquivo .vulnradarignore."),
+    ] = True,
 ) -> None:
     """Procura segredos em PATH. Sai com código 1 se houver achado crítico."""
-    result = engine.scan(path, history=history)
+    result = engine.scan(path, history=history, ignore=ignore)
     if output_format is OutputFormat.JSON:
         typer.echo(json_report.render(result))
     else:

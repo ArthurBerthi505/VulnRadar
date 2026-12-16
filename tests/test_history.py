@@ -1,11 +1,11 @@
 import json
 import os
-import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from fake_secrets import FAKE
+from git_helpers import commit, git
 from typer.testing import CliRunner
 
 from vulnradar.cli import app
@@ -14,39 +14,7 @@ from vulnradar.core.models import Finding
 
 TOKEN = FAKE["github_token"]
 
-
-@pytest.fixture(autouse=True)
-def isolated_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Os testes não dependem da configuração do Git da máquina."""
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    for role in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{role}_NAME", "Teste")
-        monkeypatch.setenv(f"GIT_{role}_EMAIL", "teste@example.com")
-
-
-def git(repo: Path, *arguments: str) -> str:
-    completed = subprocess.run(  # noqa: S603
-        ["git", "-C", str(repo), *arguments],  # noqa: S607
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return completed.stdout.strip()
-
-
-def commit(repo: Path, files: dict[str, str | None], message: str = "mudança") -> str:
-    """Grava (ou apaga, com `None`) os arquivos e faz o commit."""
-    for name, content in files.items():
-        path = repo / name
-        if content is None:
-            path.unlink()
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "--allow-empty", "-m", message)
-    return git(repo, "rev-parse", "HEAD")
+pytestmark = pytest.mark.usefixtures("isolated_git")
 
 
 @pytest.fixture

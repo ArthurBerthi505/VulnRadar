@@ -28,6 +28,7 @@ def render(result: ScanResult, console: Console) -> None:
             _origin(finding),
             f"Por quê: {finding.explanation}",
             f"Como corrigir: {finding.remediation}",
+            f"id:{finding.id}",
         ):
             if line:
                 console.print(Padding(Text(line), (0, 0, 0, 2)))
@@ -41,6 +42,13 @@ def render(result: ScanResult, console: Console) -> None:
         ignored = _count(len(result.skipped), "item não analisado", "itens não analisados")
         details += f", {ignored} (use --format json para ver quais)"
     console.print(Text(f"{details}."))
+    if result.ignored:
+        total = _count(len(result.ignored), "achado ignorado", "achados ignorados")
+        console.print(Text(f"{total} pelo .vulnradarignore (veja com --no-ignore)."))
+    if result.findings:
+        console.print(
+            Text("É um falso positivo? Copie a linha id:... dele para o arquivo .vulnradarignore.")
+        )
     for warning in result.warnings:
         console.print(Text(f"Atenção: {_printable(warning)}", style="yellow"))
 
@@ -56,6 +64,8 @@ def _origin(finding: Finding) -> str:
 
 def _summary(result: ScanResult) -> str:
     if not result.findings:
+        if result.ignored:
+            return "Nenhum achado fora do .vulnradarignore."
         return "Nenhum segredo dos formatos cobertos foi encontrado."
     parts = []
     for severity in sorted(Severity, reverse=True):
