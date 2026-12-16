@@ -63,12 +63,23 @@ def scan(
         bool,
         typer.Option("--ignore/--no-ignore", help="Respeita o arquivo .vulnradarignore."),
     ] = True,
+    dependencies: Annotated[
+        bool,
+        typer.Option(
+            "--deps/--no-deps", help="Confere as dependências no OSV.dev (envia nome e versão)."
+        ),
+    ] = True,
 ) -> None:
-    """Procura segredos em PATH. Sai com código 1 se houver achado crítico."""
-    result = engine.scan(path, history=history, ignore=ignore)
+    """Procura segredos e dependências vulneráveis em PATH.
+
+    Sai com código 1 se houver achado crítico e 3 se alguma verificação não pôde ser feita.
+    """
+    result = engine.scan(path, history=history, ignore=ignore, dependencies=dependencies)
     if output_format is OutputFormat.JSON:
         typer.echo(json_report.render(result))
     else:
         terminal.render(result, Console())
     if result.has_critical:
         raise typer.Exit(code=1)
+    if result.incomplete:
+        raise typer.Exit(code=3)

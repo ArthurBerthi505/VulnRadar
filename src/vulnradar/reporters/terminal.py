@@ -20,9 +20,9 @@ def render(result: ScanResult, console: Console) -> None:
     for finding in result.findings:
         header = Text()
         header.append(f" {finding.severity.label.upper()} ", style=_STYLES[finding.severity])
-        header.append(f" {finding.title}", style="bold")
+        header.append(f" {_printable(finding.title)}", style="bold")
         console.print(header)
-        location = f"{_printable(finding.path)}:{finding.line}  {_printable(finding.snippet)}"
+        location = f"{finding.path}:{finding.line}  {finding.snippet}"
         for line in (
             location,
             _origin(finding),
@@ -31,13 +31,16 @@ def render(result: ScanResult, console: Console) -> None:
             f"id:{finding.id}",
         ):
             if line:
-                console.print(Padding(Text(line), (0, 0, 0, 2)))
+                # Parte do texto vem de fora (OSV, nomes de arquivo): nada de controle passa.
+                console.print(Padding(Text(_printable(line)), (0, 0, 0, 2)))
         console.print()
 
     console.print(Text(_summary(result), style="bold"))
     details = f"{_count(result.files_scanned, 'arquivo analisado', 'arquivos analisados')}"
     if result.commits_scanned is not None:
         details += f", {_count(result.commits_scanned, 'commit', 'commits')} no histórico"
+    if (checked := result.dependencies_checked) is not None:
+        details += f", {_count(checked, 'dependência conferida', 'dependências conferidas')}"
     if result.skipped:
         ignored = _count(len(result.skipped), "item não analisado", "itens não analisados")
         details += f", {ignored} (use --format json para ver quais)"
@@ -66,7 +69,7 @@ def _summary(result: ScanResult) -> str:
     if not result.findings:
         if result.ignored:
             return "Nenhum achado fora do .vulnradarignore."
-        return "Nenhum segredo dos formatos cobertos foi encontrado."
+        return "Nenhum problema foi encontrado nas verificações feitas."
     parts = []
     for severity in sorted(Severity, reverse=True):
         total = sum(1 for finding in result.findings if finding.severity is severity)

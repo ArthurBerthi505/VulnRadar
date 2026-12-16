@@ -86,6 +86,10 @@ class ScanResult:
     warnings: list[str] = field(default_factory=list)
     ignored: list[Finding] = field(default_factory=list)
     """Achados calados pelo `.vulnradarignore`. Não contam para o código de saída."""
+    dependencies_checked: int | None = None
+    """`None` quando nenhuma dependência foi conferida."""
+    incomplete: bool = False
+    """Uma verificação pedida não pôde ser feita: a falta de achados não quer dizer nada."""
 
     @property
     def has_critical(self) -> bool:
@@ -95,6 +99,8 @@ class ScanResult:
         return {
             "files_scanned": self.files_scanned,
             "commits_scanned": self.commits_scanned,
+            "dependencies_checked": self.dependencies_checked,
+            "incomplete": self.incomplete,
             "warnings": self.warnings,
             "findings": [finding.to_dict() for finding in self.findings],
             "ignored": [finding.to_dict() for finding in self.ignored],
