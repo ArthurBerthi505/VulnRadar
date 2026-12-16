@@ -1,0 +1,26 @@
+"""Interface comum dos scanners."""
+
+from abc import ABC, abstractmethod
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from vulnradar.core.models import Finding
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFile:
+    path: str
+    """Caminho relativo à raiz analisada, sempre com `/`."""
+    content: str
+
+
+class BaseScanner(ABC):
+    name: str
+
+    @abstractmethod
+    def scan_file(self, file: SourceFile) -> Iterable[Finding]:
+        """Analisa um arquivo de texto."""
+
+    def finish(self) -> Iterable[Finding]:
+        """Chamado depois do último arquivo, para scanners que consultam APIs em lote."""
+        return ()
