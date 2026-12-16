@@ -1,5 +1,6 @@
 """Detecção de segredos por formato conhecido de cada provedor."""
 
+import hashlib
 import re
 from bisect import bisect_right
 from collections.abc import Callable, Iterator
@@ -166,8 +167,20 @@ def _snippet(match: re.Match[str]) -> str:
     return f"{groups.get('prefix') or ''}****{secret[-4:]}"
 
 
+def _fingerprint(match: re.Match[str]) -> str:
+    """Identifica o mesmo segredo em versões diferentes de um arquivo."""
+    value = match.groupdict().get("secret")
+    if value is None:
+        # O cabeçalho é igual em todas as chaves privadas: o que distingue é o corpo.
+        end = match.string.find("-----END", match.end(), match.end() + 16_000)
+        stop = end if end != -1 else match.end() + 500
+        value = "".join(match.string[match.end() : stop].split())
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
 class SecretsScanner(BaseScanner):
     name = "secrets"
+    scans_history = True
 
     def __init__(self, rules: tuple[SecretRule, ...] = RULES) -> None:
         self.rules = rules
@@ -187,4 +200,5 @@ class SecretsScanner(BaseScanner):
                     snippet=_snippet(match),
                     explanation=rule.explanation,
                     remediation=rule.remediation,
+                    fingerprint=_fingerprint(match),
                 )

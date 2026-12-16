@@ -16,6 +16,8 @@ class SourceFile:
 
 class BaseScanner(ABC):
     name: str
+    scans_history: bool = False
+    """Se o scanner também deve receber versões antigas dos arquivos, vindas do histórico Git."""
 
     @abstractmethod
     def scan_file(self, file: SourceFile) -> Iterable[Finding]:

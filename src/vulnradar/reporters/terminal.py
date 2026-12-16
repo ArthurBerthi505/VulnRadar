@@ -4,7 +4,7 @@ from rich.console import Console
 from rich.padding import Padding
 from rich.text import Text
 
-from vulnradar.core.models import ScanResult, Severity
+from vulnradar.core.models import Finding, ScanResult, Severity
 
 _STYLES = {
     Severity.CRITICAL: "bold white on red",
@@ -25,18 +25,33 @@ def render(result: ScanResult, console: Console) -> None:
         location = f"{_printable(finding.path)}:{finding.line}  {_printable(finding.snippet)}"
         for line in (
             location,
+            _origin(finding),
             f"Por quê: {finding.explanation}",
             f"Como corrigir: {finding.remediation}",
         ):
-            console.print(Padding(Text(line), (0, 0, 0, 2)))
+            if line:
+                console.print(Padding(Text(line), (0, 0, 0, 2)))
         console.print()
 
     console.print(Text(_summary(result), style="bold"))
     details = f"{_count(result.files_scanned, 'arquivo analisado', 'arquivos analisados')}"
+    if result.commits_scanned is not None:
+        details += f", {_count(result.commits_scanned, 'commit', 'commits')} no histórico"
     if result.skipped:
         ignored = _count(len(result.skipped), "item não analisado", "itens não analisados")
         details += f", {ignored} (use --format json para ver quais)"
     console.print(Text(f"{details}."))
+    for warning in result.warnings:
+        console.print(Text(f"Atenção: {_printable(warning)}", style="yellow"))
+
+
+def _origin(finding: Finding) -> str:
+    if finding.commit is None:
+        return ""
+    where = f"commit {finding.commit[:7]} ({finding.commit_date})"
+    if finding.current:
+        return f"Já está no histórico desde o {where}."
+    return f"Só no histórico: saiu dos arquivos atuais, mas continua no {where}."
 
 
 def _summary(result: ScanResult) -> str:
@@ -48,7 +63,9 @@ def _summary(result: ScanResult) -> str:
         if total:
             parts.append(f"{total} de gravidade {severity.label}")
     total_text = _count(len(result.findings), "achado", "achados")
-    return f"{total_text}: {', '.join(parts)}."
+    old = sum(1 for finding in result.findings if not finding.current)
+    suffix = f" ({old} só no histórico)" if old else ""
+    return f"{total_text}: {', '.join(parts)}{suffix}."
 
 
 def _count(total: int, singular: str, plural: str) -> str:

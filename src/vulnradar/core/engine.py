@@ -1,4 +1,4 @@
-"""Percorre os arquivos do alvo e entrega cada um aos scanners.
+"""Percorre os arquivos do alvo e o histórico Git e entrega cada conteúdo aos scanners.
 
 O conteúdo analisado é sempre tratado como não confiável: só é lido, nunca executado, e links
 simbólicos não são seguidos para que um repositório não consiga apontar para fora dele mesmo.
@@ -7,9 +7,11 @@ simbólicos não são seguidos para que um repositório não consiga apontar par
 import codecs
 import os
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 
-from vulnradar.core.models import ScanResult, SkippedFile
+from vulnradar.core import git_history
+from vulnradar.core.models import Finding, ScanResult, SkippedFile
 from vulnradar.scanners.base import BaseScanner, SourceFile
 from vulnradar.scanners.secrets import SecretsScanner
 
@@ -32,8 +34,10 @@ def default_scanners() -> list[BaseScanner]:
     return [SecretsScanner()]
 
 
-def scan(root: Path, scanners: Sequence[BaseScanner] | None = None) -> ScanResult:
-    """Analisa um arquivo ou uma pasta."""
+def scan(
+    root: Path, scanners: Sequence[BaseScanner] | None = None, *, history: bool = True
+) -> ScanResult:
+    """Analisa um arquivo ou uma pasta. Em pastas com Git, analisa também o histórico."""
     if not root.exists():
         raise FileNotFoundError(f"Caminho não encontrado: {root}")
 
@@ -53,8 +57,60 @@ def scan(root: Path, scanners: Sequence[BaseScanner] | None = None) -> ScanResul
     for scanner in active:
         result.findings.extend(scanner.finish())
 
-    result.findings.sort(key=lambda f: (-f.severity, f.path, f.line, f.rule_id))
+    if history and root.is_dir():
+        _scan_history(root, [scanner for scanner in active if scanner.scans_history], result)
+
+    result.findings.sort(key=lambda f: (-f.severity, not f.current, f.path, f.line, f.rule_id))
     return result
+
+
+def _scan_history(root: Path, scanners: Sequence[BaseScanner], result: ScanResult) -> None:
+    """Junta ao resultado o que o histórico revela.
+
+    Cada segredo aparece uma vez: quem ainda está nos arquivos atuais ganha o commit de origem,
+    e quem foi apagado entra como achado só do histórico.
+    """
+    leaked: dict[tuple[str, str], Finding] = {}
+    try:
+        past = git_history.list_history(root, IGNORED_DIRS)
+        if past.shallow:
+            result.warnings.append(
+                "Clone raso: só parte do histórico está disponível. Rode `git fetch --unshallow` "
+                "(no GitHub Actions, use `fetch-depth: 0`)."
+            )
+        for blob in git_history.read_blobs(root, past.files, MAX_FILE_BYTES):
+            if blob.problem is not None:
+                name = f"{blob.file.path} @ {blob.file.commit[:7]}"
+                result.skipped.append(SkippedFile(name, blob.problem))
+                continue
+            content = _decode(blob.data)
+            if content is None:
+                continue
+            source = SourceFile(blob.file.path, content)
+            for scanner in scanners:
+                for finding in scanner.scan_file(source):
+                    old = replace(
+                        finding,
+                        commit=blob.file.commit,
+                        commit_date=blob.file.date,
+                        current=False,
+                    )
+                    leaked.setdefault(_identity(old), old)
+        result.commits_scanned = past.commits
+    except git_history.HistoryUnavailableError as error:
+        result.warnings.append(f"Histórico Git não analisado: {error}.")
+
+    present = {_identity(finding) for finding in result.findings}
+    for index, finding in enumerate(result.findings):
+        if origin := leaked.get(_identity(finding)):
+            result.findings[index] = replace(
+                finding, commit=origin.commit, commit_date=origin.commit_date
+            )
+    result.findings.extend(old for key, old in leaked.items() if key not in present)
+
+
+def _identity(finding: Finding) -> tuple[str, str]:
+    return finding.rule_id, finding.fingerprint
 
 
 def _walk(root: Path, skipped: list[SkippedFile]) -> Iterator[Path]:
@@ -110,10 +166,17 @@ def _read(path: Path, relative: str, skipped: list[SkippedFile]) -> str | None:
         skip("maior que 2 MB")
         return None
 
+    content = _decode(data)
+    if content is None:
+        skip("arquivo binário")
+    return content
+
+
+def _decode(data: bytes) -> str | None:
+    """Texto do arquivo, ou `None` se for binário."""
     # O PowerShell do Windows grava UTF-16 por padrão, inclusive arquivos .env.
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return data.decode("utf-16", errors="replace")
     if b"\x00" in data[:8192]:
-        skip("arquivo binário")
         return None
     return data.decode("utf-8-sig", errors="replace")

@@ -42,9 +42,18 @@ class Finding:
     snippet: str
     explanation: str
     remediation: str
+    commit: str | None = None
+    """Commit em que o achado entrou no histórico, quando ele está lá."""
+    commit_date: str | None = None
+    current: bool = True
+    """Falso quando o achado só existe no histórico, não nos arquivos atuais."""
+    fingerprint: str = field(default="", repr=False, compare=False)
+    """Hash do valor, só para reconhecer o mesmo segredo. Não sai em nenhum relatório."""
 
     def to_dict(self) -> dict[str, object]:
-        return {**asdict(self), "severity": self.severity.name.lower()}
+        data = {**asdict(self), "severity": self.severity.name.lower()}
+        del data["fingerprint"]
+        return data
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +69,9 @@ class ScanResult:
     findings: list[Finding] = field(default_factory=list)
     files_scanned: int = 0
     skipped: list[SkippedFile] = field(default_factory=list)
+    commits_scanned: int | None = None
+    """`None` quando o histórico não foi analisado."""
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def has_critical(self) -> bool:
@@ -68,6 +80,8 @@ class ScanResult:
     def to_dict(self) -> dict[str, object]:
         return {
             "files_scanned": self.files_scanned,
+            "commits_scanned": self.commits_scanned,
+            "warnings": self.warnings,
             "findings": [finding.to_dict() for finding in self.findings],
             "skipped": [asdict(item) for item in self.skipped],
         }

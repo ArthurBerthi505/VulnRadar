@@ -18,6 +18,7 @@ pip install .
 ```bash
 vulnradar scan .
 vulnradar scan caminho/do/projeto --format json
+vulnradar scan . --no-history   # só os arquivos atuais
 ```
 
 | Código de saída | Significado |
@@ -42,6 +43,18 @@ O valor encontrado nunca é exibido por inteiro: o relatório mostra algo como `
 **Se um segredo foi commitado, apagar do arquivo não basta.** Ele continua no histórico do Git:
 revogue a chave no provedor e gere outra.
 
+## Histórico do Git
+
+Em um repositório Git, o VulnRadar também procura em todas as versões já commitadas, em todos os
+branches e tags. Cada segredo aparece uma vez, com o commit em que entrou; os que já saíram dos
+arquivos atuais são marcados como "só no histórico".
+
+Um segredo já revogado continua no histórico e continua sendo apontado. Enquanto não existe o
+`.vulnradarignore`, use `--no-history` se isso travar o seu CI.
+
+Em clones rasos (o padrão do GitHub Actions) só parte do histórico está disponível, e o relatório
+avisa. No Actions, use `fetch-depth: 0` no `actions/checkout`.
+
 ## O que não é analisado
 
 - Arquivos binários, arquivos maiores que 2 MB e links simbólicos (o relatório JSON lista cada um).
@@ -50,9 +63,8 @@ revogue a chave no provedor e gere outra.
 
 ## Limitações atuais
 
-Ainda faltam, na Fase 1: varredura do histórico Git, detecção de segredos genéricos por entropia,
-arquivo `.vulnradarignore` e auditoria de dependências. Um relatório sem achados não significa que o
-projeto está seguro.
+Ainda faltam, na Fase 1: detecção de segredos genéricos por entropia, arquivo `.vulnradarignore` e
+auditoria de dependências. Um relatório sem achados não significa que o projeto está seguro.
 
 ## Desenvolvimento
 
