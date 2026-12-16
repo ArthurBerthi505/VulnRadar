@@ -55,9 +55,13 @@ def scan(
     output_format: Annotated[
         OutputFormat, typer.Option("--format", "-f", help="Formato do relatório.")
     ] = OutputFormat.TERMINAL,
+    history: Annotated[
+        bool,
+        typer.Option("--history/--no-history", help="Analisa também o histórico do Git."),
+    ] = True,
 ) -> None:
     """Procura segredos em PATH. Sai com código 1 se houver achado crítico."""
-    result = engine.scan(path)
+    result = engine.scan(path, history=history)
     if output_format is OutputFormat.JSON:
         typer.echo(json_report.render(result))
     else:
