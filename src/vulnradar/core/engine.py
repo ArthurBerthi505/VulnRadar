@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from vulnradar.core import git_history
+from vulnradar.core.ignore import IGNORE_FILE, NO_RULES, IgnoreRules, parse
 from vulnradar.core.models import Finding, ScanResult, SkippedFile
 from vulnradar.scanners.base import BaseScanner, SourceFile
 from vulnradar.scanners.secrets import SecretsScanner
@@ -35,14 +36,22 @@ def default_scanners() -> list[BaseScanner]:
 
 
 def scan(
-    root: Path, scanners: Sequence[BaseScanner] | None = None, *, history: bool = True
+    root: Path,
+    scanners: Sequence[BaseScanner] | None = None,
+    *,
+    history: bool = True,
+    ignore: bool = True,
 ) -> ScanResult:
-    """Analisa um arquivo ou uma pasta. Em pastas com Git, analisa também o histórico."""
+    """Analisa um arquivo ou uma pasta. Em pastas com Git, analisa também o histórico.
+
+    Com `ignore`, respeita o `.vulnradarignore` da pasta analisada.
+    """
     if not root.exists():
         raise FileNotFoundError(f"Caminho não encontrado: {root}")
 
     active = list(scanners) if scanners is not None else default_scanners()
     result = ScanResult()
+    rules = _load_rules(root, result) if ignore else NO_RULES
 
     for path in _walk(root, result.skipped):
         relative = _relative(path, root)
@@ -57,20 +66,48 @@ def scan(
     for scanner in active:
         result.findings.extend(scanner.finish())
 
-    if history and root.is_dir():
-        _scan_history(root, [scanner for scanner in active if scanner.scans_history], result)
+    # Separa os ignorados antes de juntar o histórico, para que um caminho ignorado não
+    # esconda o mesmo segredo em outro lugar.
+    ignored = {(f.id, f.path): f for f in result.findings if rules.matches(f)}
+    result.findings = [f for f in result.findings if not rules.matches(f)]
 
+    if history and root.is_dir():
+        history_scanners = [scanner for scanner in active if scanner.scans_history]
+        _scan_history(root, history_scanners, rules, result, ignored)
+
+    result.ignored = list(ignored.values())
     result.findings.sort(key=lambda f: (-f.severity, not f.current, f.path, f.line, f.rule_id))
     return result
 
 
-def _scan_history(root: Path, scanners: Sequence[BaseScanner], result: ScanResult) -> None:
+def _load_rules(root: Path, result: ScanResult) -> IgnoreRules:
+    folder = root if root.is_dir() else root.parent
+    path = folder / IGNORE_FILE
+    if not path.exists() and not path.is_symlink():
+        return NO_RULES
+    problems: list[SkippedFile] = []
+    content = _read(path, IGNORE_FILE, problems)
+    if content is None:
+        result.warnings.append(f"{IGNORE_FILE} não foi usado: {problems[0].reason}.")
+        return NO_RULES
+    rules, warnings = parse(content)
+    result.warnings.extend(warnings)
+    return rules
+
+
+def _scan_history(
+    root: Path,
+    scanners: Sequence[BaseScanner],
+    rules: IgnoreRules,
+    result: ScanResult,
+    ignored: dict[tuple[str, str], Finding],
+) -> None:
     """Junta ao resultado o que o histórico revela.
 
     Cada segredo aparece uma vez: quem ainda está nos arquivos atuais ganha o commit de origem,
     e quem foi apagado entra como achado só do histórico.
     """
-    leaked: dict[tuple[str, str], Finding] = {}
+    leaked: dict[str, Finding] = {}
     try:
         past = git_history.list_history(root, IGNORED_DIRS)
         if past.shallow:
@@ -95,22 +132,21 @@ def _scan_history(root: Path, scanners: Sequence[BaseScanner], result: ScanResul
                         commit_date=blob.file.date,
                         current=False,
                     )
-                    leaked.setdefault(_identity(old), old)
+                    if rules.matches(old):
+                        ignored.setdefault((old.id, old.path), old)
+                    else:
+                        leaked.setdefault(old.id, old)
         result.commits_scanned = past.commits
     except git_history.HistoryUnavailableError as error:
         result.warnings.append(f"Histórico Git não analisado: {error}.")
 
-    present = {_identity(finding) for finding in result.findings}
+    present = {finding.id for finding in result.findings}
     for index, finding in enumerate(result.findings):
-        if origin := leaked.get(_identity(finding)):
+        if origin := leaked.get(finding.id):
             result.findings[index] = replace(
                 finding, commit=origin.commit, commit_date=origin.commit_date
             )
     result.findings.extend(old for key, old in leaked.items() if key not in present)
-
-
-def _identity(finding: Finding) -> tuple[str, str]:
-    return finding.rule_id, finding.fingerprint
 
 
 def _walk(root: Path, skipped: list[SkippedFile]) -> Iterator[Path]:

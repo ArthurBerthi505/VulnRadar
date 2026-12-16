@@ -1,5 +1,6 @@
 """Modelos de dados compartilhados por scanners e relatórios."""
 
+import hashlib
 from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 
@@ -50,8 +51,19 @@ class Finding:
     fingerprint: str = field(default="", repr=False, compare=False)
     """Hash do valor, só para reconhecer o mesmo segredo. Não sai em nenhum relatório."""
 
+    @property
+    def id(self) -> str:
+        """Código usado no `.vulnradarignore`.
+
+        Vem da regra e do valor encontrado, então continua o mesmo se a linha ou o arquivo mudar.
+        O código vai parar em um arquivo versionado: isso é seguro para chaves longas e aleatórias,
+        mas precisa ser revisto antes de detectar senhas fracas, que um hash permite adivinhar.
+        """
+        basis = self.fingerprint or f"{self.path}:{self.line}"
+        return hashlib.sha256(f"{self.rule_id}:{basis}".encode()).hexdigest()[:16]
+
     def to_dict(self) -> dict[str, object]:
-        data = {**asdict(self), "severity": self.severity.name.lower()}
+        data = {"id": self.id, **asdict(self), "severity": self.severity.name.lower()}
         del data["fingerprint"]
         return data
 
@@ -72,6 +84,8 @@ class ScanResult:
     commits_scanned: int | None = None
     """`None` quando o histórico não foi analisado."""
     warnings: list[str] = field(default_factory=list)
+    ignored: list[Finding] = field(default_factory=list)
+    """Achados calados pelo `.vulnradarignore`. Não contam para o código de saída."""
 
     @property
     def has_critical(self) -> bool:
@@ -83,5 +97,6 @@ class ScanResult:
             "commits_scanned": self.commits_scanned,
             "warnings": self.warnings,
             "findings": [finding.to_dict() for finding in self.findings],
+            "ignored": [finding.to_dict() for finding in self.ignored],
             "skipped": [asdict(item) for item in self.skipped],
         }

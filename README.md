@@ -49,11 +49,32 @@ Em um repositório Git, o VulnRadar também procura em todas as versões já com
 branches e tags. Cada segredo aparece uma vez, com o commit em que entrou; os que já saíram dos
 arquivos atuais são marcados como "só no histórico".
 
-Um segredo já revogado continua no histórico e continua sendo apontado. Enquanto não existe o
-`.vulnradarignore`, use `--no-history` se isso travar o seu CI.
+Um segredo já revogado continua no histórico e continua sendo apontado. Depois de revogar, coloque o
+`id` dele no `.vulnradarignore`.
 
 Em clones rasos (o padrão do GitHub Actions) só parte do histórico está disponível, e o relatório
 avisa. No Actions, use `fetch-depth: 0` no `actions/checkout`.
+
+## Ignorando falsos positivos
+
+Crie um arquivo `.vulnradarignore` na pasta analisada:
+
+```gitignore
+# caminhos, com a mesma sintaxe do .gitignore
+tests/fixtures/
+*.snap
+!importante.snap
+
+# um achado específico (o relatório mostra o id de cada um)
+id:3f2a9c1d8e7b6a5f  # chave de teste, já revogada
+```
+
+- Um **caminho** ignorado vale para os arquivos atuais e também para o histórico. Cuidado com o
+  `.env`: ignorar o caminho também esconde um `.env` que tenha sido commitado no passado.
+- Um **id** vale para aquele segredo onde quer que ele apareça, mesmo que mude de linha ou arquivo.
+- O relatório sempre diz quantos achados foram ignorados. `--no-ignore` mostra todos.
+
+Um segredo de verdade não deve ser ignorado: revogue antes.
 
 ## O que não é analisado
 
@@ -63,8 +84,8 @@ avisa. No Actions, use `fetch-depth: 0` no `actions/checkout`.
 
 ## Limitações atuais
 
-Ainda faltam, na Fase 1: detecção de segredos genéricos por entropia, arquivo `.vulnradarignore` e
-auditoria de dependências. Um relatório sem achados não significa que o projeto está seguro.
+Ainda faltam, na Fase 1: detecção de segredos genéricos por entropia e auditoria de dependências.
+Um relatório sem achados não significa que o projeto está seguro.
 
 ## Desenvolvimento
 

@@ -77,7 +77,8 @@ def list_history(root: Path, ignored_dirs: frozenset[str]) -> History:
 
     commits = 0
     commit = date = ""
-    seen: set[str] = set()
+    # O mesmo conteúdo em outro caminho conta de novo: um dos dois pode estar no .vulnradarignore.
+    seen: set[tuple[str, str]] = set()
     files: list[HistoricalFile] = []
     tokens = iter(output.decode("utf-8", errors="replace").split("\0"))
     for token in tokens:
@@ -88,11 +89,11 @@ def list_history(root: Path, ignored_dirs: frozenset[str]) -> History:
         elif token.startswith(":"):
             _, mode, _, blob, status = token[1:].split(" ")
             path = next(tokens)
-            if status == "D" or mode not in _REGULAR_FILE_MODES or blob in seen:
+            if status == "D" or mode not in _REGULAR_FILE_MODES or (blob, path) in seen:
                 continue
             if ignored_dirs.intersection(path.split("/")[:-1]):
                 continue
-            seen.add(blob)
+            seen.add((blob, path))
             files.append(HistoricalFile(blob, commit, date, path))
 
     return History(commits=commits, shallow=shallow, files=files)
