@@ -44,7 +44,7 @@ def test_clean_project_exits_zero(clean_project: Path) -> None:
     result = runner.invoke(app, ["scan", str(clean_project)])
 
     assert result.exit_code == 0
-    assert "Nenhum segredo" in result.output
+    assert "Nenhum problema" in result.output
 
 
 def test_only_non_critical_findings_exit_zero(tmp_path: Path) -> None:

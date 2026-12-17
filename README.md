@@ -1,7 +1,7 @@
 # VulnRadar
 
-Scanner de segurança que encontra segredos expostos no seu código e explica, em português, o risco
-e como corrigir.
+Scanner de segurança que encontra segredos expostos e dependências vulneráveis no seu código e
+explica, em português, o risco e como corrigir.
 
 > Em desenvolvimento (Fase 1). Ainda não está publicado no PyPI.
 
@@ -19,6 +19,7 @@ pip install .
 vulnradar scan .
 vulnradar scan caminho/do/projeto --format json
 vulnradar scan . --no-history   # só os arquivos atuais
+vulnradar scan . --no-deps      # sem consultar o OSV.dev
 ```
 
 | Código de saída | Significado |
@@ -26,6 +27,7 @@ vulnradar scan . --no-history   # só os arquivos atuais
 | 0 | Nenhum achado crítico |
 | 1 | Pelo menos um achado crítico (útil para barrar o CI) |
 | 2 | Uso incorreto, por exemplo um caminho que não existe |
+| 3 | Sem achado crítico, mas uma verificação não pôde ser feita (OSV.dev fora do ar) |
 
 ## O que detecta
 
@@ -42,6 +44,23 @@ O valor encontrado nunca é exibido por inteiro: o relatório mostra algo como `
 
 **Se um segredo foi commitado, apagar do arquivo não basta.** Ele continua no histórico do Git:
 revogue a chave no provedor e gere outra.
+
+## Dependências vulneráveis
+
+O VulnRadar lê `requirements*.txt`, `pyproject.toml`, `package.json`, `package-lock.json` e
+`npm-shrinkwrap.json` e consulta o [OSV.dev](https://osv.dev/). Cada pacote vulnerável aparece uma
+vez, com todas as falhas dele, a gravidade da pior e a versão para a qual atualizar. Essa versão
+também é consultada, para não indicar uma que tenha outras falhas conhecidas.
+
+Só versões exatas podem ser conferidas (`==` no Python, `1.2.3` no npm). O relatório diz quantas
+ficaram de fora. Com um `package-lock.json` ao lado, ele vale no lugar do `package.json`.
+
+**Privacidade:** o nome e a versão de cada dependência são enviados ao `api.osv.dev`, inclusive de
+pacotes internos da sua empresa, se houver. Nenhum código é enviado. Use `--no-deps` para não
+consultar.
+
+As respostas ficam em cache por 24 horas, em `%LOCALAPPDATA%\vulnradar` no Windows ou
+`~/.cache/vulnradar` nos demais. `VULNRADAR_CACHE_DIR` muda o lugar.
 
 ## Histórico do Git
 
@@ -78,14 +97,16 @@ Um segredo de verdade não deve ser ignorado: revogue antes.
 
 ## O que não é analisado
 
-- Arquivos binários, arquivos maiores que 2 MB e links simbólicos (o relatório JSON lista cada um).
+- Arquivos binários, arquivos maiores que 2 MB (20 MB para o `package-lock.json`) e links
+  simbólicos. O relatório JSON lista cada um.
 - As pastas `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.mypy_cache`,
   `.pytest_cache` e `.ruff_cache`.
 
 ## Limitações atuais
 
-Ainda faltam, na Fase 1: detecção de segredos genéricos por entropia e auditoria de dependências.
-Um relatório sem achados não significa que o projeto está seguro.
+Ainda falta, na Fase 1, a detecção de segredos genéricos por entropia. Os arquivos `uv.lock`,
+`poetry.lock` e `yarn.lock` ainda não são lidos. Um relatório sem achados não significa que o
+projeto está seguro.
 
 ## Desenvolvimento
 

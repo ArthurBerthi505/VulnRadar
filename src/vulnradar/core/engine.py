@@ -14,6 +14,7 @@ from vulnradar.core import git_history
 from vulnradar.core.ignore import IGNORE_FILE, NO_RULES, IgnoreRules, parse
 from vulnradar.core.models import Finding, ScanResult, SkippedFile
 from vulnradar.scanners.base import BaseScanner, SourceFile
+from vulnradar.scanners.dependencies import DependencyScanner
 from vulnradar.scanners.secrets import SecretsScanner
 
 IGNORED_DIRS = frozenset(
@@ -29,10 +30,15 @@ IGNORED_DIRS = frozenset(
     }
 )
 MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_MANIFEST_BYTES = 20 * 1024 * 1024
+"""Um package-lock.json passa fácil de 2 MB."""
 
 
-def default_scanners() -> list[BaseScanner]:
-    return [SecretsScanner()]
+def default_scanners(*, dependencies: bool = True) -> list[BaseScanner]:
+    scanners: list[BaseScanner] = [SecretsScanner()]
+    if dependencies:
+        scanners.append(DependencyScanner())
+    return scanners
 
 
 def scan(
@@ -41,21 +47,25 @@ def scan(
     *,
     history: bool = True,
     ignore: bool = True,
+    dependencies: bool = True,
 ) -> ScanResult:
     """Analisa um arquivo ou uma pasta. Em pastas com Git, analisa também o histórico.
 
-    Com `ignore`, respeita o `.vulnradarignore` da pasta analisada.
+    Com `ignore`, respeita o `.vulnradarignore` da pasta analisada. Com `dependencies`, consulta
+    o OSV.dev sobre as dependências declaradas.
     """
     if not root.exists():
         raise FileNotFoundError(f"Caminho não encontrado: {root}")
 
-    active = list(scanners) if scanners is not None else default_scanners()
+    active = list(scanners) if scanners is not None else default_scanners(dependencies=dependencies)
     result = ScanResult()
     rules = _load_rules(root, result) if ignore else NO_RULES
+    large_names = frozenset[str]().union(*(scanner.large_file_names for scanner in active))
 
     for path in _walk(root, result.skipped):
         relative = _relative(path, root)
-        content = _read(path, relative, result.skipped)
+        limit = MAX_MANIFEST_BYTES if path.name in large_names else MAX_FILE_BYTES
+        content = _read(path, relative, result.skipped, limit)
         if content is None:
             continue
         result.files_scanned += 1
@@ -65,6 +75,7 @@ def scan(
 
     for scanner in active:
         result.findings.extend(scanner.finish())
+        scanner.report(result)
 
     # Separa os ignorados antes de juntar o histórico, para que um caminho ignorado não
     # esconda o mesmo segredo em outro lugar.
@@ -181,7 +192,9 @@ def _relative(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-def _read(path: Path, relative: str, skipped: list[SkippedFile]) -> str | None:
+def _read(
+    path: Path, relative: str, skipped: list[SkippedFile], limit: int = MAX_FILE_BYTES
+) -> str | None:
     def skip(reason: str) -> None:
         skipped.append(SkippedFile(relative, reason))
 
@@ -193,13 +206,13 @@ def _read(path: Path, relative: str, skipped: list[SkippedFile]) -> str | None:
             skip("não é um arquivo comum")
             return None
         with path.open("rb") as handle:
-            data = handle.read(MAX_FILE_BYTES + 1)
+            data = handle.read(limit + 1)
     except OSError:
         skip("não foi possível ler")
         return None
 
-    if len(data) > MAX_FILE_BYTES:
-        skip("maior que 2 MB")
+    if len(data) > limit:
+        skip(f"maior que {limit // (1024 * 1024)} MB")
         return None
 
     content = _decode(data)
